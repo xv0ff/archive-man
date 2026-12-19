@@ -460,7 +460,7 @@ export class Database {
             SELECT *
             FROM members
             WHERE guild_id = $1
-            ORDER BY id::bigint
+            ORDER BY id
             `,
             [guildId]
         );
@@ -478,7 +478,7 @@ export class Database {
             SELECT *
             FROM messages
             WHERE guild_id = $1
-            ORDER BY channel_id, id::bigint DESC
+            ORDER BY channel_id, id DESC
             `,
             [guildId]
         );
@@ -496,7 +496,7 @@ export class Database {
             SELECT *
             FROM threads
             WHERE guild_id = $1
-            ORDER BY parent_id, id::bigint DESC
+            ORDER BY parent_id, id DESC
             `,
             [guildId]
         );
@@ -598,14 +598,14 @@ export class Database {
 
         if (options.before !== undefined) {
             params.push(options.before);
-            conditions.push(`id::bigint < $${params.length}::bigint`);
+            conditions.push(`id < $${params.length}`);
             reverse = options.order === "ASC";
             order = "DESC";
         }
 
         if (options.after !== undefined) {
             params.push(options.after);
-            conditions.push(`id::bigint > $${params.length}::bigint`);
+            conditions.push(`id > $${params.length}`);
             reverse = options.order === "DESC";
             order = "ASC";
         }
@@ -622,7 +622,7 @@ export class Database {
             SELECT *
             FROM ${table}
             WHERE ${conditions.join(" AND ")}
-            ORDER BY id::bigint ${order}
+            ORDER BY id ${order}
             LIMIT $${params.length}
             `,
             params
