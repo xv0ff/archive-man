@@ -47,7 +47,7 @@ interface DBExportQueryOptions extends DBExportOptions {
  */
 export class Database {
     /** PostgreSQL connection pool used for database operations. */
-    public pool: Pool;
+    public readonly pool: Pool;
 
     /** Maximum lifetime of an auth token */
     private static readonly TOKEN_LIFETIME = 24 * 60 * 60 * 1_000;
