@@ -104,12 +104,12 @@ export class PaginatedMap<K extends string, V> extends IndexedMap<K, V> {
 export class ArchiveCache {
     public metadata?: DBMetadata;
 
-    public readonly emojis = new IndexedMap<string, DBEmoji>();
-    public readonly channels = new IndexedMap<string, DBChannel>();
-    public readonly roles = new IndexedMap<string, DBRole>();
+    public readonly emojis = new Map<string, DBEmoji>();
+    public readonly channels = new Map<string, DBChannel>();
+    public readonly roles = new Map<string, DBRole>();
     public readonly members = new PaginatedMap<string, DBMember>();
-    public readonly threads = new IndexedMap<string, PaginatedMap<string, DBThread>>();
-    public readonly messages = new IndexedMap<string, PaginatedMap<string, DBMessage>>();
+    public readonly threads = new Map<string, PaginatedMap<string, DBThread>>();
+    public readonly messages = new Map<string, PaginatedMap<string, DBMessage>>();
 
     public getMetadata(): DBMetadata | undefined {
         return this.metadata;
@@ -125,7 +125,7 @@ export class ArchiveCache {
     }
 
     public getEmojis(): DBEmoji[] {
-        return this.emojis.toArray();
+        return Array.from(this.emojis.values());
     }
 
     public setEmoji(emoji: DBEmoji): this {
@@ -138,7 +138,7 @@ export class ArchiveCache {
     }
 
     public getChannels(): DBChannel[] {
-        return this.channels.toArray();
+        return Array.from(this.channels.values());
     }
 
     public setChannel(channel: DBChannel): this {
@@ -151,7 +151,7 @@ export class ArchiveCache {
     }
 
     public getRoles(): DBRole[] {
-        return this.roles.toArray();
+        return Array.from(this.roles.values());
     }
 
     public setRole(role: DBRole): this {

@@ -35,21 +35,21 @@ export class ArchiveLoader {
     }
 
     public async loadEmojis(): Promise<DBEmoji[]> {
-        if (this.cache.emojis.size) return this.cache.emojis.toArray();
+        if (this.cache.emojis.size) return Array.from(this.cache.emojis.values());
         const fetched = await this.api.fetchEmojis();
         for (const emoji of fetched) this.cache.setEmoji(emoji);
         return fetched;
     }
 
     public async loadChannels(): Promise<DBChannel[]> {
-        if (this.cache.channels.size) return this.cache.channels.toArray();
+        if (this.cache.channels.size) return Array.from(this.cache.channels.values());
         const fetched = await this.api.fetchChannels();
         for (const channel of fetched) this.cache.setChannel(channel);
         return fetched;
     }
 
     public async loadRoles(): Promise<DBRole[]> {
-        if (this.cache.roles.size) return this.cache.roles.toArray();
+        if (this.cache.roles.size) return Array.from(this.cache.roles.values());
         const fetched = await this.api.fetchRoles();
         for (const role of fetched) this.cache.setRole(role);
         return fetched;
