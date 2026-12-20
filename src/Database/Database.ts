@@ -550,41 +550,54 @@ export class Database {
         const { columns, conflictColumns, getValues } = options;
         const batchSize = Math.floor(65_535 / columns.length);
 
-        for (let i = 0; i < items.length; i += batchSize) {
-            const end = Math.min(i + batchSize, items.length);
+        const client = await this.pool.connect();
 
-            const values: string[] = [];
-            const params: unknown[] = [];
+        try {
+            await client.query("BEGIN");
 
-            let paramIndex = 1;
+            for (let i = 0; i < items.length; i += batchSize) {
+                const end = Math.min(i + batchSize, items.length);
 
-            for (let j = i; j < end; j++) {
-                const row = await getValues(items[j]);
+                const values: string[] = [];
+                const params: unknown[] = [];
 
-                if (row.length !== columns.length)
-                    throw new Error(`Expected ${columns.length} values, got ${row.length}`);
+                let paramIndex = 1;
 
-                values.push(`(${columns.map(() => `$${paramIndex++}`).join(', ')})`);
-                params.push(...row);
+                for (let j = i; j < end; j++) {
+                    const row = await getValues(items[j]);
+
+                    if (row.length !== columns.length)
+                        throw new Error(`Expected ${columns.length} values, got ${row.length}`);
+
+                    values.push(`(${columns.map(() => `$${paramIndex++}`).join(', ')})`);
+                    params.push(...row);
+                }
+
+                const setClause = columns
+                    .filter(col => !conflictColumns.includes(col))
+                    .map(col => `${col} = EXCLUDED.${col}`)
+                    .join(", ");
+
+                const conflictAction = setClause.length > 0
+                    ? `DO UPDATE SET ${setClause}`
+                    : "DO NOTHING";
+
+                await this.pool.query(
+                    `
+                    INSERT INTO ${tableName} (${columns.join(', ')})
+                    VALUES ${values.join(', ')}
+                    ON CONFLICT (${conflictColumns.join(', ')}) ${conflictAction}
+                    `,
+                    params
+                );
             }
 
-            const setClause = columns
-                .filter(col => !conflictColumns.includes(col))
-                .map(col => `${col} = EXCLUDED.${col}`)
-                .join(", ");
-
-            const conflictAction = setClause.length > 0
-                ? `DO UPDATE SET ${setClause}`
-                : "DO NOTHING";
-
-            await this.pool.query(
-                `
-                INSERT INTO ${tableName} (${columns.join(', ')})
-                VALUES ${values.join(', ')}
-                ON CONFLICT (${conflictColumns.join(', ')}) ${conflictAction}
-                `,
-                params
-            );
+            await client.query("COMMIT");
+        } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+        } finally {
+            client.release();
         }
     }
 
