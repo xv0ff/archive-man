@@ -1,6 +1,6 @@
 import type { RouteHandler } from "../../RouteHandler.js";
 import type { ThreadsRouteGeneric } from "../../Generics.js";
-import { normalizeLimit } from "../../../Util/Util.js";
+import { normalizeLimit } from "../../../Utility/Util.js";
 
 export default {
     path: "/api/:token/channels/:channelId/threads",

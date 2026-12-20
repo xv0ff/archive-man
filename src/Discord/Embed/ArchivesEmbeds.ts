@@ -1,5 +1,5 @@
 import { createBaseEmbed } from "./EmbedHelpers.js";
-import { formattedDate } from "../../Util/Util.js";
+import { formattedDate } from "../../Utility/Util.js";
 
 export const makeArchivesEmbeds = () => ({
     makeArchivesInvalidGuild: () =>

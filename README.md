@@ -10,8 +10,6 @@ Archive Man is a Discord bot and archival platform that preserves server data in
 - Manage and retrieve server archives directly through Discord commands.
 
 ## Requirements
-- Node.js 24.19 or later (for running without Docker).
-- PostgreSQL 16 (for running without Docker).
 - Docker Desktop or Docker Engine with Docker Compose (optional).
 
 ## Installation
@@ -23,8 +21,7 @@ cd archive-man
 Or alternatively, visit the releases tab.
 
 ## Configuration
-### Option 1: Docker (Recommended)
-#### 1. Configure environment variables
+### 1. Configure environment variables
 Create a `.env` file in the project root:
 ```env
 BOT_TOKEN=[YOUR DISCORD BOT TOKEN]
@@ -36,60 +33,24 @@ POSTGRESQL_HOST=db
 POSTGRESQL_PORT=5432
 POSTGRESQL_POOL_MAX=10
 
+R2_BUCKET=[YOUR R2 BUCKET NAME]
+R2_ACCOUNT_ID=[YOUR R2 ACCOUNT ID]
+R2_ACCESS_KEY_ID=[YOUR R2 ACCESS KEY ID]
+R2_SECRET_ACCESS_KEY=[YOUR R2 SECRET ACCESS KEY]
+
 SERVER_HOST=0.0.0.0
 SERVER_PORT=3000
 SERVER_PUBLIC_URL=http://localhost:3000
 ```
 
-#### 2. Start the application
+### 2. Start the application
 ```bash
-docker compose up --build -d
+docker compose up --build
 ```
 
-#### 3. Stop the application
+### 3. Stop the application
 ```bash
 docker compose down
-```
-
-### Option 2: Manual Configuration
-#### 1. Install dependencies
-```bash
-npm install
-```
-
-#### 2. Set up PostgreSQL
-Create a PostgreSQL user and database:
-```sql
-CREATE USER archive_man WITH PASSWORD 'YOUR DATABASE PASSWORD';
-CREATE DATABASE archive_man_db OWNER archive_man;
-```
-
-#### 3. Initialize the database schema
-Run the schema file against the newly created database:
-```bash
-psql -U archive_man -d archive_man_db -f database/Schema.sql
-```
-
-#### 4. Configure environment variables
-Create a `.env` file in the project root:
-```env
-BOT_TOKEN=[YOUR DISCORD BOT TOKEN]
-
-POSTGRESQL_DB=archive_man_db
-POSTGRESQL_USER=archive_man
-POSTGRESQL_PASSWORD=[YOUR DATABASE PASSWORD]
-POSTGRESQL_HOST=localhost
-POSTGRESQL_PORT=5432
-POSTGRESQL_POOL_MAX=10
-
-SERVER_HOST=127.0.0.1
-SERVER_PORT=3000
-SERVER_PUBLIC_URL=http://localhost:3000
-```
-
-#### 5. Build and run
-```bash
-npm run prod
 ```
 
 ## Acknowledgements

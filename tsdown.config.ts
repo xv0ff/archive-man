@@ -2,7 +2,10 @@ import { defineConfig } from "tsdown";
 
 export default defineConfig([
     {
-        entry: ["src/index.ts"],
+        entry: {
+            index: "src/index.ts",
+            worker: "src/Exports/ExportWorker.ts"
+        },
         outDir: "dist",
         format: ["esm"],
         target: "node24",

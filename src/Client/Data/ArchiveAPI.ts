@@ -6,7 +6,7 @@ import type {
     DBMessage,
     DBThread,
     DBRole
-} from "../../Discord/Database/DatabaseSchema.js";
+} from "../../Database/DatabaseSchema.js";
 
 import type {
     PaginationOptions,

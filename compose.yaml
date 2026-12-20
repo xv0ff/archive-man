@@ -1,6 +1,7 @@
 services:
-  app:
+  bot:
     build: .
+    command: npm run start:bot
     ports:
       - "${SERVER_PORT}:${SERVER_PORT}"
     env_file:
@@ -8,9 +9,35 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: npm run start:worker
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:alpine
+    container_name: archive-man-redis
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --loglevel warning
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   db:
     image: postgres:18.3-alpine
+    container_name: archive-man-db
     environment:
       POSTGRES_DB: ${POSTGRESQL_DB}
       POSTGRES_USER: ${POSTGRESQL_USER}
@@ -18,6 +45,7 @@ services:
     volumes:
       - archive-man-db:/var/lib/postgresql
       - ./database/Schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    command: postgres -c log_min_messages=warning
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -25,4 +53,5 @@ services:
       retries: 10
 
 volumes:
+  redis-data:
   archive-man-db:

@@ -1,7 +1,7 @@
 import type { RouteHandler } from "../../RouteHandler.js";
 import type { MembersRouteGeneric } from "../../Generics.js";
 
-import { normalizeLimit } from "../../../Util/Util.js";
+import { normalizeLimit } from "../../../Utility/Util.js";
 
 export default {
     path: "/api/:token/members",

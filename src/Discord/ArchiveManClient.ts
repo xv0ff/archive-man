@@ -3,7 +3,7 @@ import Fastify from "fastify";
 
 import { Client } from "discord.js";
 
-import { Database } from "./Database/Database.js";
+import { Database } from "../Database/Database.js";
 import { CommandCollection } from "./Commands/Command.js";
 import { loadEmbeds } from "./Embed/EmbedLoader.js";
 

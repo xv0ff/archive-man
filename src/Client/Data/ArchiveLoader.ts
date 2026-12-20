@@ -6,7 +6,7 @@ import type {
     DBThread,
     DBMessage,
     DBRole
-} from "../../Discord/Database/DatabaseSchema.js";
+} from "../../Database/DatabaseSchema.js";
 
 import type { ArchiveAPI } from "./ArchiveAPI.js";
 import { ArchiveCache, PaginatedMap, DEFAULT_PAGE_SIZE, type PageAnchor } from "./ArchiveCache.js";

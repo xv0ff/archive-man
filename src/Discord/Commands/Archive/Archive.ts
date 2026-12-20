@@ -4,7 +4,7 @@ import {
     MessageFlags
 } from "discord.js";
 
-import { splitArgs } from "../../../Util/Util.js";
+import { splitArgs } from "../../../Utility/Util.js";
 
 import type { Command } from "../Command.js";
 import type { ArchiveManClient } from "../../ArchiveManClient.js";

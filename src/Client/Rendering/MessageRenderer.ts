@@ -1,9 +1,10 @@
 import type { APIEmbed, Attachment } from "discord.js";
-import type { DBMessage } from "../../Discord/Database/DatabaseSchema.js";
+import type { DBMessage } from "../../Database/DatabaseSchema.js";
 import type { Formatter } from "../Formatting/Formatter.js";
 
 import { MediaViewer } from "./MediaViewer.js";
 import { ArchiveAPI } from "../Data/ArchiveAPI.js";
+import { getSnowflakeDate } from "../../Utility/Util.js";
 
 const DEFAULT_ICON_PATH = "/assets/default-icon.png";
 
@@ -36,7 +37,7 @@ export class MessageRenderer {
         const messageAuthorName = document.createElement("span");
         const messageTimestamp = document.createElement("time");
 
-        const timestamp = new Date(Number(messageData.timestamp));
+        const timestamp = getSnowflakeDate(messageData.id);
 
         message.className = "message";
         messageAuthorIcon.className = "message-author-icon";

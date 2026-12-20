@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 
 import type { Pool } from "pg";
 import QueryStream from "pg-query-stream";
+import { Config } from "../Config.js";
 
 import type {
     Guild,
@@ -23,7 +24,8 @@ import type {
     DBChannel,
     DBThread,
     DBMessage,
-    DBRole
+    DBRole,
+    DBExport
 } from "./DatabaseSchema.js";
 
 interface DBExportOptions {
@@ -49,8 +51,8 @@ export class Database {
     /** PostgreSQL connection pool used for database operations. */
     public readonly pool: Pool;
 
-    /** Maximum lifetime of an auth token */
-    private static readonly TOKEN_LIFETIME = 24 * 60 * 60 * 1_000;
+    /** Maximum lifetime of an auth token in milliseconds */
+    private static readonly TOKEN_LIFETIME = Config.ARCHIVE_LIFETIME * 1_000;
 
     /** Interval to delete invalid tokens */
     private static readonly TOKEN_DELETION_INTERVAL = 15 * 60 * 1_000;
@@ -142,6 +144,25 @@ export class Database {
         );
 
         return auth.rows[0] ?? null;
+    }
+
+    /**
+     * Retrieves the object key associated with an export.
+     * 
+     * @param guildId - ID of the guild associated with the object key.
+     * @returns A promise resolving to the export's object key.
+     */
+    public async getExportObjectKey(guildId: string): Promise<string | null> {
+        const result = await this.pool.query<DBExport>(
+            `
+            SELECT object_key
+            FROM exports
+            WHERE guild_id = $1 AND object_key IS NOT NULL
+            `,
+            [guildId]
+        );
+
+        return result.rows[0]?.object_key ?? null;
     }
 
     /**
@@ -268,7 +289,7 @@ export class Database {
         await this.upsertBatch("metadata", [guild], {
             columns: [
                 "id", "name", "description", "member_count", "icon_url",
-                "banner_url", "owner_username", "owner_id", "created_timestamp"
+                "banner_url", "owner_username", "owner_id",
             ],
             conflictColumns: ["id"],
             getValues: async (guild) => {
@@ -282,8 +303,7 @@ export class Database {
                     guild.iconURL(),
                     guild.bannerURL(),
                     owner.user.username,
-                    owner.user.id,
-                    guild.createdTimestamp
+                    owner.user.id
                 ]
             }
         });
@@ -300,7 +320,7 @@ export class Database {
             columns: [
                 "guild_id", "channel_id", "id", "author_id",
                 "author_username", "author_avatar", "content", "embeds",
-                "attachments", "timestamp"
+                "attachments",
             ],
             conflictColumns: ["id"],
             getValues: (message) => [
@@ -312,8 +332,7 @@ export class Database {
                 message.author.avatarURL(),
                 message.content,
                 JSON.stringify(message.embeds.map(embed => embed.toJSON())),
-                JSON.stringify(message.attachments.map(attachment => attachment.toJSON())),
-                message.createdTimestamp
+                JSON.stringify(message.attachments.map(attachment => attachment.toJSON()))
             ]
         });
     }

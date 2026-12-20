@@ -1,7 +1,7 @@
 import { Events, GatewayIntentBits } from "discord.js";
 
 import { Config } from "./Config.js";
-import { Logger } from "./Util/Util.js";
+import { Logger } from "./Utility/Util.js";
 import { ArchiveManClient } from "./Discord/ArchiveManClient.js";
 
 import ClientReadyHandler from "./Discord/Events/ClientReady.js";

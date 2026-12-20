@@ -72,9 +72,12 @@ export class Renderer {
         this.sidebar.updateChannels(await this.loader.loadChannels());
         this.channel.observeMessageScroll();
 
-        for (const [, channel] of this.cache.channels) {
-            if (channel.type === 2 || channel.type === 4) continue;
-            await this.sidebar.loadThreads(channel.id);
-        }
+        await Promise.all([...this.cache.channels.values()]
+            .filter(channel => channel.type !== 2 && channel.type !== 4)
+            .map(channel => this.sidebar.loadThreads(channel.id))
+        );
+
+        const firstChannel = document.querySelector<HTMLDivElement>(".channel:not(.category)");
+        if (firstChannel) firstChannel.click();
     }
 }

@@ -5,8 +5,8 @@ import {
 } from "discord.js";
 
 import { Config } from "../../Config.js";
-
-import type { DBAuthToken } from "../Database/DatabaseSchema.js";
+import { DBExportQueue, DBExportQueueEvents } from "../../Exports/ExportQueue.js";
+import type { DBAuthToken } from "../../Database/DatabaseSchema.js";
 import type { ArchiveManClient } from "../ArchiveManClient.js";
 
 export const ARCHIVE_FORMATS = ["html", "json"] as const;
@@ -25,6 +25,11 @@ export class ArchiveManager {
     ) { }
 
     public async fetchArchive(format: ArchiveFormat): Promise<ArchiveObject> {
+        if (format === "json") {
+            const job = await DBExportQueue.add("export", { guildId: this.guild.id });
+            await job.waitUntilFinished(DBExportQueueEvents);
+        }
+
         const auth = await this.iclient.database.generateToken(this.guild.id);
         const url = `${Config.SERVER_PUBLIC_URL}/archive/${auth.token}?format=${format}`;
 

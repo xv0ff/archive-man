@@ -16,7 +16,7 @@ import {
     guildToFields
 } from "./EmbedHelpers.js";
 
-import { formattedNow, formattedDate } from "../../Util/Util.js";
+import { formattedNow, formattedDate } from "../../Utility/Util.js";
 
 export const makeArchiveEmbeds = () => ({
     makeGuildCreate: () =>

@@ -4,7 +4,7 @@ import type {
     DBChannel,
     DBMember,
     DBThread
-} from "../../Discord/Database/DatabaseSchema.js";
+} from "../../Database/DatabaseSchema.js";
 
 import { IndexedMap } from "../Data/IndexedMap.js";
 

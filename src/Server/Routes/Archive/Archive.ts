@@ -1,76 +1,25 @@
-import type { FastifyReply } from "fastify";
-
+import { generateDownloadURL } from "../../../Exports/Storage.js";
 import type { RouteHandler } from "../../RouteHandler.js";
 import type { ArchiveRouteGeneric } from "../../Generics.js";
 
-const writeJSONArray = async <T>(stream: AsyncIterable<T>, reply: FastifyReply): Promise<void> => {
-    let first = true;
-    for await (const item of stream) {
-        if (!first)
-            reply.raw.write(",");
-        reply.raw.write(JSON.stringify(item));
-        first = false;
-    }
-};
-
 export default {
     path: "/archive/:token",
-    execute: (async ({ auth, query }, reply, rclient) => {
-        if (query.format?.toLowerCase() !== "json")
-            return reply.sendFile("archive.html");
-
-        reply.type("application/json");
-
-        const metadata = await rclient.database.exportMetadata(auth.guild_id);
-        const channels = await rclient.database.exportChannels(auth.guild_id);
-        const threads = rclient.database.exportThreadsStream(auth.guild_id);
-        const members = rclient.database.exportMembersStream(auth.guild_id);
-        const messages = rclient.database.exportMessagesStream(auth.guild_id);
-
-        reply.raw.write("{");
-
-        reply.raw.write('"metadata":');
-        reply.raw.write(JSON.stringify(metadata));
-        reply.raw.write(',"channels":');
-        reply.raw.write(JSON.stringify(channels));
-        reply.raw.write(',"threads":[');
-        await writeJSONArray(threads, reply);
-        reply.raw.write('],"members":[');
-        await writeJSONArray(members, reply);
-        reply.raw.write('],"messages":{');
-
-        let currentChannelId: string | undefined;
-        let firstChannel = true;
-        let firstMessage = true;
-
-        for await (const message of messages) {
-            if (message.channel_id !== currentChannelId) {
-                if (currentChannelId !== undefined)
-                    reply.raw.write("]");
-
-                if (!firstChannel)
-                    reply.raw.write(",");
-
-                currentChannelId = message.channel_id;
-                firstChannel = false;
-                firstMessage = true;
-
-                reply.raw.write(JSON.stringify(currentChannelId));
-                reply.raw.write(":[");
+    execute: (async (request, reply, rclient) => {
+        switch (request.query.format?.toLowerCase()) {
+            case "html": {
+                return reply.sendFile("archive.html");
             }
 
-            if (!firstMessage)
-                reply.raw.write(",");
+            case "json": {
+                const objectKey = await rclient.database.getExportObjectKey(request.auth.guild_id);
+                if (!objectKey) return reply.code(404).send({ code: 404, error: "Archive not found." });
+                const url = await generateDownloadURL(objectKey);
+                return reply.redirect(url);
+            }
 
-            firstMessage = false;
-
-            reply.raw.write(JSON.stringify(message));
+            default: {
+                return reply.code(404).send({ code: 404, error: "Unsupported archive format." });
+            }
         }
-
-        if (currentChannelId !== undefined)
-            reply.raw.write("]");
-
-        reply.raw.write("}}");
-        reply.raw.end();
     }) satisfies RouteHandler<ArchiveRouteGeneric>,
 };

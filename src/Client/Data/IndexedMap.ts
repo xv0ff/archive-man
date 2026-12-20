@@ -130,6 +130,24 @@ export class IndexedMap<K, V> {
         return this.tail?.value;
     }
 
+    public *keys(): IterableIterator<K> {
+        let current = this.head;
+
+        while (current) {
+            yield current.key;
+            current = current.next;
+        }
+    }
+
+    public *values(): IterableIterator<V> {
+        let current = this.head;
+
+        while (current) {
+            yield current.value;
+            current = current.next;
+        }
+    }
+
     public slice(start?: number, end?: number):  V[] {
         const size = this.size;
         const result: V[] = [];

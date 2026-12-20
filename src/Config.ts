@@ -1,10 +1,5 @@
 import { z } from "zod";
-import { loadEnvFile } from "node:process";
-import { Logger } from "./Util/Util.js";
-
-try {
-    loadEnvFile();
-} catch { }
+import { Logger } from "./Utility/Util.js";
 
 const ConfigSchema = z.object({
     BOT_TOKEN: z.string().min(1),
@@ -16,9 +11,19 @@ const ConfigSchema = z.object({
     POSTGRESQL_PORT: z.coerce.number().int().min(1).max(65535).default(5432),
     POSTGRESQL_POOL_MAX: z.coerce.number().int().positive().default(10),
 
+    R2_BUCKET: z.string().min(1),
+    R2_ACCOUNT_ID: z.string().min(1),
+    R2_ACCESS_KEY_ID: z.string().min(1),
+    R2_SECRET_ACCESS_KEY: z.string().min(1),
+
+    REDIS_HOST: z.string().min(1),
+    REDIS_PORT: z.coerce.number().int().min(1).max(65535).default(6379),
+
     SERVER_HOST: z.string().min(1).default("0.0.0.0"),
     SERVER_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
-    SERVER_PUBLIC_URL: z.url().default("http://localhost:3000")
+    SERVER_PUBLIC_URL: z.url().default("http://localhost:3000"),
+
+    ARCHIVE_LIFETIME: z.coerce.number().int().min(1).default(86_400)
 });
 
 const result = ConfigSchema.safeParse(process.env);

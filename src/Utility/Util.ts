@@ -2,13 +2,17 @@
 export const now = (): string =>
     new Date().toTimeString().split(" ")[0];
 
-/** Gets current time in a specific format */
+/** Gets current time in a specific format. */
 export const formattedNow = (format: string): string =>
     `<t:${Math.floor(Date.now() / 1_000)}:${format}>`;
 
-/** Represents a specific time in a specific format */
+/** Represents a specific time in a specific format. */
 export const formattedDate = (date: number, format: string): string =>
     `<t:${Math.floor(date / 1_000)}:${format}>`;
+
+/** Extract a date from a Discord snowflake. */
+export const getSnowflakeDate = (id: string): Date =>
+    new Date(Number((BigInt(id) >> 22n) + 1420070400000n));
 
 /** Split command arguments by commas. */
 export const splitArgs = (str: string): string[] =>

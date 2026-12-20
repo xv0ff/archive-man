@@ -11,9 +11,9 @@ import Archives from "./Archive/Archives.js";
 
 import { Config } from "../../Config.js";
 import { CommandCollection } from "./Command.js";
-import { Logger } from "../../Util/Util.js";
+import { Logger } from "../../Utility/Util.js";
 
-import "../../Util/BigInt.js";
+import "../../Utility/BigInt.js";
 
 const COMMAND_LIST = [
     Help,

@@ -7,6 +7,13 @@ export interface DBAuthToken {
     expires_at: number
 }
 
+/** Represents a guild export stored in the database. */
+export interface DBExport {
+    guild_id: string;
+    status: number;
+    object_key: string;
+}
+
 /** Represents a Discord role stored in the database. */
 export interface DBRole {
     guild_id: string;
@@ -16,7 +23,7 @@ export interface DBRole {
     position: number;
 }
 
-/** Metadata describing the archived Discord guild. */
+/** Represents guild metadata stored in the database. */
 export interface DBMetadata {
     id: string;
     name: string | null;
@@ -26,7 +33,6 @@ export interface DBMetadata {
     banner_url: string | null;
     owner_username: string;
     owner_id: string;
-    created_timestamp: number;
 }
 
 /** Represents a guild member stored in the database. */
@@ -77,5 +83,4 @@ export interface DBMessage {
     content: string | null;
     embeds: APIEmbed[];
     attachments: Attachment[];
-    timestamp: number;
 }
