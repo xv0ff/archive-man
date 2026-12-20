@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE TABLE IF NOT EXISTS auth_tokens (
     guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
-    token TEXT NOT NULL PRIMARY KEY,
+    token_hash BYTEA NOT NULL PRIMARY KEY,
     expires_at BIGINT NOT NULL
 );
 

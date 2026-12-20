@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RouteHandler } from "../RouteHandler.js";
 import type { AuthRouteGeneric } from "../Generics.js";
 
@@ -13,7 +14,8 @@ export default (async (request, reply, rclient) => {
         return;
     }
 
-    const auth = await rclient.database.fetchAuth(request.params.token);
+    const digest = createHash("sha256").update(request.params.token).digest();
+    const auth = await rclient.database.fetchAuth(digest);
 
     if (!auth)
         return reply.code(401).send({ code: 401, error: "Unauthorized." });

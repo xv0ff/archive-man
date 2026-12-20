@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { randomBytes, createHash } from "node:crypto";
 
 import type { Pool } from "pg";
 import QueryStream from "pg-query-stream";
@@ -118,10 +118,10 @@ export class Database {
 
         await this.pool.query(
             `
-            INSERT INTO auth_tokens (token, guild_id, expires_at)
+            INSERT INTO auth_tokens (token_hash, guild_id, expires_at)
             VALUES ($1, $2, $3)
             `,
-            [auth.token, guildId, auth.expires_at]
+            [createHash("sha256").update(auth.token).digest(), guildId, auth.expires_at]
         );
 
         return auth;
@@ -133,14 +133,14 @@ export class Database {
      * @param token - The authentication token to retrieve.
      * @returns The associated data, or `undefined` if the token does not exist or has expired.
      */
-    public async fetchAuth(token: string): Promise<DBAuthToken | null> {
+    public async fetchAuth(tokenHash: Buffer): Promise<DBAuthToken | null> {
         const auth = await this.pool.query<DBAuthToken>(
             `
             SELECT *
             FROM auth_tokens
-            WHERE token = $1 AND expires_at > $2
+            WHERE token_hash = $1 AND expires_at > $2
             `,
-            [token, Date.now()]
+            [tokenHash, Date.now()]
         );
 
         return auth.rows[0] ?? null;
