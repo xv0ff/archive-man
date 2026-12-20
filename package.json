@@ -13,7 +13,7 @@
     "url": "https://github.com/xv0ff/archive-man/issues"
   },
   "type": "module",
-  "main": "index.js",
+  "main": "dist/index.js",
   "scripts": {
     "start:bot": "node dist/index.mjs",
     "start:worker": "node dist/worker.mjs",
