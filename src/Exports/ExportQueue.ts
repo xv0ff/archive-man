@@ -13,6 +13,7 @@ export const DBExportQueue = new Queue<DBExportJob>("archive-man-exports", {
     connection: {
         host: Config.REDIS_HOST,
         port: Config.REDIS_PORT,
+        password: Config.REDIS_PASSWORD,
         maxRetriesPerRequest: null
     }
 });
