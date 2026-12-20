@@ -6,11 +6,11 @@
   "author": "xv0ff",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xv0ff/Archive-Man.git"
+    "url": "git+https://github.com/xv0ff/archive-man.git"
   },
-  "homepage": "https://github.com/xv0ff/Archive-Man#readme",
+  "homepage": "https://github.com/xv0ff/archive-man#readme",
   "bugs": {
-    "url": "https://github.com/xv0ff/Archive-Man/issues"
+    "url": "https://github.com/xv0ff/archive-man/issues"
   },
   "type": "module",
   "main": "index.js",
