@@ -10,7 +10,7 @@ Archive Man is a Discord bot and archival platform that preserves server data in
 - Manage and retrieve server archives directly through Discord commands.
 
 ## Requirements
-- Docker Desktop or Docker Engine with Docker Compose (optional).
+- Docker Desktop or Docker Engine with Docker Compose.
 
 ## Installation
 Clone the repository:
