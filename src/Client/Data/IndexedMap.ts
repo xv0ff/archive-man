@@ -130,6 +130,14 @@ export class IndexedMap<K, V> {
         return this.tail?.value;
     }
 
+    public firstNode(): IndexedMapNode<K, V> | null {
+        return this.head;
+    }
+
+    public lastNode(): IndexedMapNode<K, V> | null {
+        return this.tail;
+    }
+
     public *keys(): IterableIterator<K> {
         let current = this.head;
 
@@ -146,24 +154,6 @@ export class IndexedMap<K, V> {
             yield current.value;
             current = current.next;
         }
-    }
-
-    public slice(start?: number, end?: number):  V[] {
-        const size = this.size;
-        const result: V[] = [];
-
-        let startIndex = start ?? 0;
-        let endIndex = end ?? size;
-
-        if (startIndex < 0) startIndex = Math.max(size + startIndex, 0);
-        else startIndex = Math.min(startIndex, size);
-
-        if (endIndex < 0) endIndex = Math.max(size + endIndex, 0);
-        else endIndex = Math.min(endIndex, size);
-
-        if (startIndex >= endIndex) return result;
-
-        return this.walk(this.nodeAt(startIndex), "next", endIndex - startIndex);
     }
 
     public toArray(): V[] {

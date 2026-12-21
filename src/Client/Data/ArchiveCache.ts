@@ -61,9 +61,9 @@ export class PaginatedMap<K extends string, V> extends IndexedMap<K, V> {
             return this.hasMoreBefore || this.hasMoreAfter ? null : [];
 
         if (anchor === "start") {
-            return this.hasMoreBefore ? null : this.slice(0, limit);
+            return this.hasMoreBefore ? null : this.walk(this.firstNode(), "next", limit);
         } else {
-            return this.hasMoreAfter ? null : this.slice(-limit);
+            return this.hasMoreAfter ? null : this.walk(this.lastNode(), "previous", limit).reverse();
         }
     }
 
