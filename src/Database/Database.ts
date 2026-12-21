@@ -582,7 +582,7 @@ export class Database {
                     ? `DO UPDATE SET ${setClause}`
                     : "DO NOTHING";
 
-                await this.pool.query(
+                await client.query(
                     `
                     INSERT INTO ${tableName} (${columns.join(', ')})
                     VALUES ${values.join(', ')}
