@@ -49,7 +49,7 @@ export class ArchiveWriter {
         uploadPromise.catch(() => {});
 
         try {
-            const channels = new Set<string>();
+            const threads: Record<string, string> = {};
 
             archive.append(
                 Readable.from(this.serializeMembers(data.members)),
@@ -59,16 +59,17 @@ export class ArchiveWriter {
             for (const channel of data.channels) {
                 const filepath = `channel-${channel.id}/metadata.json`;
                 archive.append(JSON.stringify(channel), { name: filepath });
-                channels.add(channel.id);
             }
 
             for await (const thread of data.threads) {
-                const filepath = `thread-${thread.id}/metadata.json`;
+                const filepath = `channel-${thread.parent_id}/thread-${thread.id}/metadata.json`;
                 archive.append(JSON.stringify(thread), { name: filepath });
+
+                threads[thread.id] = thread.parent_id;
             }
 
             for await (const { page, chunk, channelId } of this.serializeMessages(data.messages)) {
-                const type = channels.has(channelId) ? "channel" : "thread";
+                const type = threads[channelId] ? `channel-${threads[channelId]}/thread` : "channel";
                 const filename = `messages-${page.toString().padStart(6, "0")}.json`;
                 const filepath = `${type}-${channelId}/${filename}`;
                 archive.append(JSON.stringify(chunk), { name: filepath });
