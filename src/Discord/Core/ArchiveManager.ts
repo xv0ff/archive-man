@@ -30,7 +30,7 @@ export class ArchiveManager {
             await job.waitUntilFinished(DBExportQueueEvents);
         }
 
-        const auth = await this.iclient.database.generateToken(this.guild.id);
+        const auth = await this.iclient.database.makeAuth(this.guild.id);
         const url = `${Config.SERVER_PUBLIC_URL}/archive/${auth.token}?format=${format}`;
 
         return { auth, url };

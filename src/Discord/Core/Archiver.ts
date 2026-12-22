@@ -1,37 +1,45 @@
 import {
     type Guild,
-    type GuildTextBasedChannel,
-    type GuildBasedChannel,
     type EmbedBuilder,
     type User,
     type Message,
-    Collection,
+    type GuildMember,
+    type AnyThreadChannel,
+    type Collection,
     ChannelType
 } from "discord.js";
 
 import type { ArchiveManClient } from "../ArchiveManClient.js";
+import { Fetcher } from "./Fetcher.js";
 
 export class Archiver {
-    private channels: GuildBasedChannel[] = [];
+    private fetcher: Fetcher;
+    private channelIds: string[] = [];
 
     constructor(
         private readonly guild: Guild,
         private readonly iclient: ArchiveManClient,
         private readonly user: User | null
-    ) { }
+    ) {
+        this.fetcher = new Fetcher(guild);
+    }
 
     public async archiveGuild(): Promise<void> {
         const embed = this.iclient.embeds.makeArchiveWriteGuild(this.guild);
 
-        await this.iclient.database.writeGuild(this.guild);
+        await this.iclient.database.writeMetadata(this.guild);
         await this.sendMessage(embed);
     }
 
     public async archiveMembers(limit: number): Promise<void> {
-        const members = (await this.guild.members.fetch({ limit })).values().toArray();
-        const embed = this.iclient.embeds.makeArchiveWriteMembers(members);
+        const preview: GuildMember[] = [];
 
-        await this.iclient.database.writeMembers(members);
+        await this.iclient.database.writeMembers(Archiver.capturePreview(
+            this.fetcher.fetchMembers({ limit }),
+            preview
+        ));
+
+        const embed = this.iclient.embeds.makeArchiveWriteMembers(preview);
         await this.sendMessage(embed);
     }
 
@@ -64,35 +72,23 @@ export class Archiver {
         await this.iclient.database.writeChannels(channels);
         await this.sendMessage(embed);
 
-        this.channels.push(...nonCategoryChannels);
+        this.channelIds.push(...nonCategoryChannels.map(channel => channel.id));
     }
 
     public async archiveThreads(included: string[], excluded: string[]): Promise<void> {
-        const channels = (await this.guild.channels.fetch())
-            .filter(channel => channel !== null && "threads" in channel);
+        const preview: AnyThreadChannel[] = [];
 
-        const results = await Promise.all(channels.map(async (channel) => {
-            const [active, publicArchived, privateArchived] = await Promise.all([
-                channel.threads.fetchActive(),
-                channel.threads.fetchArchived({ type: "public", fetchAll: true }),
-                channel.threads.fetchArchived({ type: "private", fetchAll: true })
-            ]);
+        await this.iclient.database.writeThreads(Archiver.capturePreview(
+            this.fetcher.fetchThreads({
+                included,
+                excluded,
+                callback: (threadId) => this.channelIds.push(threadId)
+            }),
+            preview
+        ));
 
-            return [...active.threads, ...publicArchived.threads, ...privateArchived.threads];
-        }));
-
-        const threads = Archiver.filterFromCollection(
-            new Collection(results.flat()),
-            included,
-            excluded
-        );
-
-        const embed = this.iclient.embeds.makeArchiveWriteThreads(threads);
-
-        await this.iclient.database.writeThreads(threads);
+        const embed = this.iclient.embeds.makeArchiveWriteThreads(preview);
         await this.sendMessage(embed);
-
-        this.channels.push(...threads);
     }
 
     public async archiveMessages(maxMessages: number): Promise<void> {
@@ -109,16 +105,16 @@ export class Archiver {
         const interval = setInterval(updateMessage, 10_000);
 
         try {
-            const channels = this.channels.filter(channel => channel.isTextBased());
+            for (const channelId of this.channelIds) {
+                const channel = await this.guild.channels.fetch(channelId);
 
-            for (const channel of channels) {
-                const messages = await Archiver.fetchMessages(
+                if (!channel?.isTextBased()) continue;
+
+                await this.iclient.database.writeMessages(this.fetcher.fetchMessages({
                     channel,
                     maxMessages,
-                    messageCount => totalMessageCount += messageCount
-                );
-
-                await this.iclient.database.writeMessages(messages);
+                    callback: (messageCount) => totalMessageCount += messageCount
+                }));
             }
         } finally {
             clearInterval(interval);
@@ -126,45 +122,20 @@ export class Archiver {
         }
     }
 
-    private static filterFromCollection<T>(
-        collection: Collection<string, T>,
-        include: string[] = [],
-        exclude: string[] = []
-    ): T[] {
+    private static async *capturePreview<T>(source: AsyncIterable<T>, preview: T[]): AsyncGenerator<T> {
+        for await (const item of source) {
+            if (preview.length < 11) preview.push(item);
+            yield item;
+        }
+    }
+
+    private static filterFromCollection<T>(collection: Collection<string, T>, include: string[], exclude: string[]): T[] {
         const excludedSet = new Set(exclude);
         const source = include.length ? include : [...collection.keys()];
 
         return source
             .filter(id => collection.has(id) && !excludedSet.has(id))
             .map(id => collection.get(id)!);
-    }
-
-    private static async fetchMessages(
-        channel: GuildTextBasedChannel,
-        maxMessages: number,
-        callback: (messageCount: number) => void
-    ): Promise<Message[]> {
-        const messages: Message[] = [];
-        let before: string | undefined;
-
-        while (messages.length < maxMessages) {
-            const fetched = await channel.messages.fetch({
-                limit: Math.min(100, maxMessages - messages.length),
-                before
-            });
-
-            if (fetched.size === 0) break;
-
-            for (const message of fetched.values()) {
-                if (messages.length >= maxMessages) break;
-                messages.push(message);
-            }
-
-            before = messages[messages.length - 1].id;
-            callback(messages.length);
-        }
-
-        return messages;
     }
 
     private async sendMessage(embed: EmbedBuilder) {

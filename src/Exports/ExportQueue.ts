@@ -1,7 +1,7 @@
 import { Queue, QueueEvents } from "bullmq";
 
 import { Config } from "../Config.js";
-import { redisConnection } from "../Infrastructure/Redis.js";
+import { redisConnection } from "./Redis.js";
 import type { DBExportJob } from "./ExportTypes.js";
 
 export const DBExportQueueEvents = new QueueEvents(

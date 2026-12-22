@@ -1,9 +1,12 @@
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { readFile } from "node:fs/promises";
 import { randomBytes, createHash } from "node:crypto";
 
 import type { Pool } from "pg";
 import QueryStream from "pg-query-stream";
+import { from } from "pg-copy-streams";
 import { Config } from "../Config.js";
 
 import type {
@@ -27,21 +30,28 @@ import type {
     DBRole,
     DBExport
 } from "./DatabaseSchema.js";
+import { Logger } from "../Utility/Util.js";
 
-interface DBExportOptions {
+type AnyIterable<T> = Iterable<T> | AsyncIterable<T>;
+
+interface DBPaginationOptions {
     limit: number;
     before?: string;
     after?: string;
 }
 
-interface DBUpsertOptions<T> {
+interface DBWriteOptions<T> {
+    table: string;
+    items: AnyIterable<T>;
     columns: string[];
     conflictColumns: string[];
-    getValues: (item: T) => unknown[] | Promise<unknown[]>;
+    getValues: (item: T) => Promise<unknown[]> | unknown[];
 }
 
-interface DBExportQueryOptions extends DBExportOptions {
-    order: "ASC" | "DESC";
+interface DBExportOptions extends DBPaginationOptions {
+    table: string;
+    filters: { column: string; value: string }[];
+    order: { column: string; direction: "ASC" | "DESC" }[];
 }
 
 /**
@@ -50,6 +60,9 @@ interface DBExportQueryOptions extends DBExportOptions {
 export class Database {
     /** PostgreSQL connection pool used for database operations. */
     public readonly pool: Pool;
+
+    /** Interval used to periodically delete expired tokens. */
+    private interval: NodeJS.Timeout | null = null;
 
     /** Maximum lifetime of an auth token in milliseconds */
     private static readonly TOKEN_LIFETIME = Config.ARCHIVE_LIFETIME * 1_000;
@@ -74,21 +87,12 @@ export class Database {
     public async initialize(): Promise<void> {
         await this.initializeTables();
 
-        setInterval(() => this.deleteExpiredTokens(), Database.TOKEN_DELETION_INTERVAL);
-    }
-
-    /**
-     * Creates all required database tables.
-     *
-     * @returns A promise that resolves when all tables have been created.
-     */
-    private async initializeTables(): Promise<void> {
-        const schema = await readFile(
-            join(process.cwd(), "database", "Schema.sql"),
-            "utf-8"
-        );
-
-        await this.pool.query(schema);
+        this.interval = setInterval(async () => {
+            await this.pool.query(
+                `DELETE FROM auth_tokens WHERE expires_at <= $1`,
+                [Date.now()]
+            );
+        }, Database.TOKEN_DELETION_INTERVAL);
     }
 
     /**
@@ -96,7 +100,7 @@ export class Database {
      *
      * @returns A promise that resolves when the schema has been recreated.
      */
-    public async resetSchema(): Promise<void> {
+    public async reset(): Promise<void> {
         await this.pool.query(`
             DROP SCHEMA public CASCADE;
             CREATE SCHEMA public;
@@ -109,7 +113,7 @@ export class Database {
      * @param guildId - The ID of the guild the token should grant access to.
      * @returns The newly generated authentication token and its expiration time.
      */
-    public async generateToken(guildId: string): Promise<DBAuthToken> {
+    public async makeAuth(guildId: string): Promise<DBAuthToken> {
         const auth = {
             token: randomBytes(32).toString("base64url"),
             guild_id: guildId,
@@ -121,7 +125,7 @@ export class Database {
             INSERT INTO auth_tokens (token_hash, guild_id, expires_at)
             VALUES ($1, $2, $3)
             `,
-            [createHash("sha256").update(auth.token).digest(), guildId, auth.expires_at]
+            [this.hashToken(auth.token), guildId, auth.expires_at]
         );
 
         return auth;
@@ -133,17 +137,30 @@ export class Database {
      * @param token - The authentication token to retrieve.
      * @returns The associated data, or `undefined` if the token does not exist or has expired.
      */
-    public async fetchAuth(tokenHash: Buffer): Promise<DBAuthToken | null> {
+    public async fetchAuth(token: string): Promise<DBAuthToken | null> {
         const auth = await this.pool.query<DBAuthToken>(
             `
             SELECT *
             FROM auth_tokens
             WHERE token_hash = $1 AND expires_at > $2
             `,
-            [tokenHash, Date.now()]
+            [this.hashToken(token), Date.now()]
         );
 
         return auth.rows[0] ?? null;
+    }
+
+    /**
+     * Retrieves an authentication token if it exists and has not expired.
+     * 
+     * @param tokenHash - The authentication token to retrieve.
+     * @returns The associated data, or `undefined` if the token does not exist or has expired.
+     */
+    public async deleteAuth(token: string): Promise<void> {
+        await this.pool.query<DBAuthToken>(
+            `DELETE FROM auth_tokens WHERE token_hash = $1`,
+            [this.hashToken(token)]
+        );
     }
 
     /**
@@ -179,13 +196,48 @@ export class Database {
     }
 
     /**
+     * Inserts or updates the guild's metadata.
+     *
+     * @param guild - Guild whose metadata should be written.
+     * @returns A promise that resolves when the guild metadata has been written.
+     */
+    public async writeMetadata(guild: Guild): Promise<void> {
+        const owner = await guild.fetchOwner();
+
+        await this.pool.query(
+            `
+            INSERT INTO metadata (
+                id, name, description, member_count, icon_url,
+                banner_url, owner_username, owner_id
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (id)
+            DO UPDATE SET
+                name = EXCLUDED.name,
+                description = EXCLUDED.description,
+                member_count = EXCLUDED.member_count,
+                icon_url = EXCLUDED.icon_url,
+                banner_url = EXCLUDED.banner_url,
+                owner_username = EXCLUDED.owner_username,
+                owner_id = EXCLUDED.owner_id
+            `,
+            [
+                guild.id, guild.name, guild.description, guild.memberCount,
+                guild.iconURL(), guild.bannerURL(), owner.user.username, owner.user.id
+            ]
+        );
+    }
+
+    /**
      * Inserts or updates guild channel records.
      *
      * @param channels - Channels to insert or update.
      * @returns A promise that resolves when all channel records have been written.
      */
     public async writeChannels(channels: NonThreadGuildBasedChannel[]): Promise<void> {
-        await this.upsertBatch("channels", channels, {
+        await this.upsert({
+            table: "channels",
+            items: channels,
             columns: ["guild_id", "id", "name", "type", "parent_id", "position"],
             conflictColumns: ["id"],
             getValues: (channel) => [
@@ -205,8 +257,10 @@ export class Database {
      * @param threads - Threads to insert or update.
      * @returns A promise that resolves when all thread records have been written.
      */
-    public async writeThreads(threads: AnyThreadChannel[]): Promise<void> {
-        await this.upsertBatch("threads", threads, {
+    public async writeThreads(threads: AnyIterable<AnyThreadChannel>): Promise<void> {
+        await this.write({
+            table: "threads",
+            items: threads,
             columns: ["guild_id", "id", "name", "type", "parent_id"],
             conflictColumns: ["id"],
             getValues: (thread) => [
@@ -226,7 +280,9 @@ export class Database {
      * @returns A promise that resolves when all role records have been written.
      */
     public async writeRoles(roles: Role[]): Promise<void> {
-        await this.upsertBatch("roles", roles, {
+        await this.upsert({
+            table: "roles",
+            items: roles,
             columns: ["guild_id", "id", "name", "color", "position"],
             conflictColumns: ["id"],
             getValues: (role) => [
@@ -245,8 +301,10 @@ export class Database {
      * @param members - Members to insert or update.
      * @returns A promise that resolves when all member records have been written.
      */
-    public async writeMembers(members: GuildMember[]): Promise<void> {
-        await this.upsertBatch("members", members, {
+    public async writeMembers(members: AnyIterable<GuildMember>): Promise<void> {
+        await this.write({
+            table: "members",
+            items: members,
             columns: ["guild_id", "id", "username", "avatar", "roles"],
             conflictColumns: ["id"],
             getValues: (member) => [
@@ -266,7 +324,9 @@ export class Database {
      * @returns A promise that resolves when all emoji records have been written.
      */
     public async writeEmojis(emojis: GuildEmoji[]) {
-        await this.upsertBatch("emojis", emojis, {
+        await this.upsert({
+            table: "emojis",
+            items: emojis,
             columns: ["guild_id", "id", "name", "animated", "image_url"],
             conflictColumns: ["id"],
             getValues: (emoji) => [
@@ -280,43 +340,15 @@ export class Database {
     }
 
     /**
-     * Inserts or updates the guild's metadata.
-     *
-     * @param guild - Guild whose metadata should be written.
-     * @returns A promise that resolves when the guild metadata has been written.
-     */
-    public async writeGuild(guild: Guild): Promise<void> {
-        await this.upsertBatch("metadata", [guild], {
-            columns: [
-                "id", "name", "description", "member_count", "icon_url",
-                "banner_url", "owner_username", "owner_id",
-            ],
-            conflictColumns: ["id"],
-            getValues: async (guild) => {
-                const owner = await guild.fetchOwner();
-
-                return [
-                    guild.id,
-                    guild.name,
-                    guild.description,
-                    guild.memberCount,
-                    guild.iconURL(),
-                    guild.bannerURL(),
-                    owner.user.username,
-                    owner.user.id
-                ]
-            }
-        });
-    }
-
-    /**
      * Inserts or updates guild message records.
      *
      * @param messages - Messages to insert or update.
      * @returns A promise that resolves when all message records have been written.
      */
-    public async writeMessages(messages: Message[]): Promise<void> {
-        await this.upsertBatch("messages", messages, {
+    public async writeMessages(messages: AnyIterable<Message>): Promise<void> {
+        await this.write({
+            table: "messages",
+            items: messages,
             columns: [
                 "guild_id", "channel_id", "id", "author_id",
                 "author_username", "author_avatar", "content", "embeds",
@@ -421,50 +453,48 @@ export class Database {
      * Retrieves a set of members in a guild, oldest to newest.
      *
      * @param guildId - ID of the guild to retrieve members for.
-     * @param options - Options controlling which members are retrieved
+     * @param options - Options controlling which members are retrieved.
      * @returns A promise resolving to the guild's members.
      */
-    public async exportMembers(guildId: string, options: DBExportOptions): Promise<DBMember[]> {
-        return this.exportItems(
-            "members",
-            [
-                { column: "guild_id", value: guildId }
-            ],
-            { ...options, order: "ASC" }
-        );
+    public async exportMembers(guildId: string, options: DBPaginationOptions): Promise<DBMember[]> {
+        return this.export<DBMember>({
+            ...options,
+            table: "members",
+            filters: [{ column: "guild_id", value: guildId }],
+            order: [{ column: "id", direction: "ASC" }]
+        });
     }
 
     /**
      * Retrieves a set of messages in a guild channel, oldest to newest.
      *
      * @param channelId - ID of the channel to retrieve messages for.
-     * @param options - Options controlling which messages are retrieved
+     * @param options - Options controlling which messages are retrieved.
      * @returns A promise resolving to the guild channel's messages.
      */
-    public async exportChannelMessages(channelId: string, options: DBExportOptions): Promise<DBMessage[]> {
-        return this.exportItems<DBMessage>(
-            "messages",
-            [
-                { column: "channel_id", value: channelId }
-            ],
-            { ...options, order: "ASC" }
-        );
+    public async exportChannelMessages(channelId: string, options: DBPaginationOptions): Promise<DBMessage[]> {
+        return this.export<DBMessage>({
+            ...options,
+            table: "messages",
+            filters: [{ column: "channel_id", value: channelId }],
+            order: [{ column: "id", direction: "ASC" }]
+        });
     }
 
     /**
      * Retrieves a set of threads in a guild channel, newest to oldest.
      *
-     * @param channelId - ID of the channel to retrieve threads for.
-     * @returns A promise resolving to the guild channel's threads.
+     * @param parentId - ID of the parent channel to retrieve threads from.
+     * @param options - Options controlling which threads are retrieved.
+     * @returns A promise resolving to the parent channel's threads.
      */
-    public async exportChannelThreads(parentId: string, options: DBExportOptions): Promise<DBThread[]> {
-        return this.exportItems<DBThread>(
-            "threads",
-            [
-                { column: "parent_id", value: parentId }
-            ],
-            { ...options, order: "DESC" }
-        );
+    public async exportChannelThreads(parentId: string, options: DBPaginationOptions): Promise<DBThread[]> {
+        return this.export<DBThread>({
+            ...options,
+            table: "threads",
+            filters: [{ column: "parent_id", value: parentId }],
+            order: [{ column: "id", direction: "DESC" }]
+        });
     }
 
     /**
@@ -522,75 +552,145 @@ export class Database {
     }
 
     /**
-     * Deletes expired tokens.
+     * Gracefully shuts down the database.
      * 
-     * @returns A promise that resolves when all expired tokens have been deleted.
+     * @returns A promise that resolves when the database has been destroyed.
      */
-    private async deleteExpiredTokens(): Promise<void> {
-        await this.pool.query(
-            `DELETE FROM auth_tokens WHERE expires_at <= $1`,
-            [Date.now()]
-        );
+    public async destroy(): Promise<void> {
+        if (this.interval) {
+            clearInterval(this.interval);
+            this.interval = null;
+        }
+
+        await this.pool.end();
     }
 
     /**
      * Inserts a batch of records and updates existing records when
-     * a conflict occurs on the specified columns.
+     * a conflict occurs on the specified columns. Best for inserting a
+     * small number of items (<500).
      * 
-     * @param tableName - Name of the database table to insert into.
-     * @param items - Records to insert or update.
-     * @param columns - Database columns corresponding to each value returned by `getValues`.
-     * @param conflictColumns - Columns used to determine whether a record already exists.
-     * @param getValues - Converts each record into the values to insert.
-     * @returns A promise that resolves when all records have been inserted or updated.
+     * @param options - Configuration specifying the target table, columns, conflict keys, records, and value transformation.
+     * @returns A promise that resolves when the records have been written.
      */
-    private async upsertBatch<T>(tableName: string, items: T[], options: DBUpsertOptions<T>): Promise<void> {
-        if (items.length === 0) return;
-
-        const { columns, conflictColumns, getValues } = options;
-        const batchSize = Math.floor(65_535 / columns.length);
-
+    private async upsert<T>(options: DBWriteOptions<T>): Promise<void> {
         const client = await this.pool.connect();
+        const { table, items, columns, conflictColumns, getValues } = options;
 
         try {
             await client.query("BEGIN");
 
-            for (let i = 0; i < items.length; i += batchSize) {
-                const end = Math.min(i + batchSize, items.length);
+            const values: string[] = [];
+            const params: unknown[] = [];
 
-                const values: string[] = [];
-                const params: unknown[] = [];
+            let paramIndex = 1;
+            let hasItems = false;
 
-                let paramIndex = 1;
+            for await (const item of items) {
+                const result = getValues(item);
+                const row = result instanceof Promise ? await result : result;
 
-                for (let j = i; j < end; j++) {
-                    const row = await getValues(items[j]);
+                values.push(`(${columns.map(() => `$${paramIndex++}`).join(", ")})`);
+                params.push(...row);
 
-                    if (row.length !== columns.length)
-                        throw new Error(`Expected ${columns.length} values, got ${row.length}`);
-
-                    values.push(`(${columns.map(() => `$${paramIndex++}`).join(', ')})`);
-                    params.push(...row);
-                }
-
-                const setClause = columns
-                    .filter(col => !conflictColumns.includes(col))
-                    .map(col => `${col} = EXCLUDED.${col}`)
-                    .join(", ");
-
-                const conflictAction = setClause.length > 0
-                    ? `DO UPDATE SET ${setClause}`
-                    : "DO NOTHING";
-
-                await client.query(
-                    `
-                    INSERT INTO ${tableName} (${columns.join(', ')})
-                    VALUES ${values.join(', ')}
-                    ON CONFLICT (${conflictColumns.join(', ')}) ${conflictAction}
-                    `,
-                    params
-                );
+                hasItems = true;
             }
+
+            /** Check if anything was consumed */
+            if (!hasItems) {
+                await client.query("COMMIT");
+                return;
+            }
+
+            const updateColumns = columns
+                .filter(column => !conflictColumns.includes(column))
+                .map(column => `${column} = EXCLUDED.${column}`);
+
+            const conflictAction = updateColumns.length > 0
+                ? `DO UPDATE SET ${updateColumns.join(", ")}`
+                : "DO NOTHING";
+
+            await client.query(
+                `
+                INSERT INTO ${table} (${columns.join(', ')})
+                VALUES ${values.join(', ')}
+                ON CONFLICT (${conflictColumns.join(', ')}) ${conflictAction}
+                `,
+                params
+            );
+
+            await client.query("COMMIT");
+        } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
+     * Efficiently writes records to the database using PostgreSQL COPY and a
+     * temporary staging table, then upserts them into the target table. Best
+     * for inserting a large number of items (>500).
+     * 
+     * @param options - Configuration specifying the target table, columns, conflict keys, records, and value transformation.
+     * @returns A promise that resolves when the records have been written.
+     */
+    private async write<T>(options: DBWriteOptions<T>): Promise<void> {
+        const client = await this.pool.connect();
+        const { table, items, columns, conflictColumns, getValues } = options;
+
+        try {
+            await client.query("BEGIN");
+
+            /** Create a temporary staging table. */
+            await client.query(`
+                CREATE TEMP TABLE ${table}_stage
+                (LIKE ${table} INCLUDING DEFAULTS)
+                ON COMMIT DROP
+            `);
+
+            let hasItems = false;
+            async function* generateRows() {
+                for await (const item of items) {
+                    const values = getValues(item);
+                    hasItems = true;
+                    yield Database.toCSVRow(values instanceof Promise ? await values : values);
+                }
+            }
+
+            /** Stream records into PostgreSQL. */
+            await pipeline(
+                Readable.from(generateRows()),
+                client.query(from(`
+                    COPY ${table}_stage (${columns.join(", ")})
+                    FROM STDIN
+                    WITH (FORMAT CSV, NULL '')
+                `))
+            );
+
+            /** Check if anything was consumed */
+            if (!hasItems) {
+                await client.query("COMMIT");
+                return;
+            }
+
+            const updateColumns = columns
+                .filter((column) => !conflictColumns.includes(column))
+                .map((column) => `${column} = EXCLUDED.${column}`);
+
+            const updateAction = updateColumns.length > 0
+                ? `DO UPDATE SET ${updateColumns.join(", ")}`
+                : "DO NOTHING";
+
+            /** Merge staged records into the actual table */
+            await client.query(`
+                INSERT INTO ${table} (${columns.join(", ")})
+                SELECT ${columns.join(", ")}
+                FROM ${table}_stage
+                ON CONFLICT (${conflictColumns.join(", ")})
+                ${updateAction}
+            `);
 
             await client.query("COMMIT");
         } catch (error) {
@@ -604,57 +704,50 @@ export class Database {
     /**
      * Exports a paginated set of items from a database table.
      *
-     * @param table - The database table to query.
-     * @param filters - The columns and values used to filter items.
-     * @param options - Pagination, ordering, and limit options.
+     * @param options - Configuration specifying the target table, pagination method, filtering, ordering, and limit options.
      * @returns A list of items matching the specified filters and pagination.
      */
-    private async exportItems<T>(
-        table: string,
-        filters: { column: string; value: string }[],
-        options: DBExportQueryOptions
-    ): Promise<T[]> {
+    private async export<T>(options: DBExportOptions): Promise<T[]> {
         const params: unknown[] = [];
         const conditions: string[] = [];
+
+        const { table, limit, before, after, filters, order } = options;
+        
+        const reverse =
+            before === undefined &&
+            after === undefined &&
+            order.every(({ direction }) => direction === "ASC");
+
+        const effectiveOrder = reverse
+            ? order.map(({ column, direction }) => ({ column, direction: direction === "ASC" ? "DESC" : "ASC" }))
+            : order;
+
+        const orders = effectiveOrder
+            .map(({ column, direction }) => `${column} ${direction}`);
 
         for (const filter of filters) {
             params.push(filter.value);
             conditions.push(`${filter.column} = $${params.length}`);
         }
 
-        let reverse = false;
-        let order = options.order;
-
-        if (options.before !== undefined && options.after !== undefined)
-            throw new Error("Cannot use before and after simultaneously.");
-
-        if (options.before !== undefined) {
-            params.push(options.before);
+        if (before !== undefined) {
+            params.push(before);
             conditions.push(`id < $${params.length}`);
-            reverse = options.order === "ASC";
-            order = "DESC";
         }
 
-        if (options.after !== undefined) {
-            params.push(options.after);
+        if (after !== undefined) {
+            params.push(after);
             conditions.push(`id > $${params.length}`);
-            reverse = options.order === "DESC";
-            order = "ASC";
         }
 
-        if (options.before === undefined && options.after === undefined && options.order === "ASC") {
-            reverse = true;
-            order = "DESC";
-        }
-
-        params.push(options.limit);
+        params.push(limit);
 
         const items = await this.pool.query(
             `
             SELECT *
             FROM ${table}
             WHERE ${conditions.join(" AND ")}
-            ORDER BY id ${order}
+            ORDER BY ${orders.join(", ")}
             LIMIT $${params.length}
             `,
             params
@@ -682,5 +775,49 @@ export class Database {
         } finally {
             client.release();
         }
+    }
+
+    /**
+     * Creates all required database tables.
+     *
+     * @returns A promise that resolves when all tables have been created.
+     */
+    private async initializeTables(): Promise<void> {
+        const schema = await readFile(
+            join(process.cwd(), "database", "Schema.sql"),
+            "utf-8"
+        );
+
+        await this.pool.query(schema);
+    }
+
+    /**
+     * Encodes a value as a PostgreSQL CSV field.
+     * 
+     * @param value - The value to be encoded.
+     * @returns A CSV-encoded field.
+     */
+    private static toCSVField(value: unknown): string {
+        if (value === null || value === undefined) return "";
+        return `"${String(value).replaceAll('"', '""')}"`;
+    }
+
+    /**
+     * Encodes an array of values as a PostgreSQL CSV row.
+     * 
+     * @param value - The array of values to be encoded.
+     * @returns A CSV-encoded row.
+     */
+    private static toCSVRow(values: unknown[]): string {
+        return values.map(Database.toCSVField).join(",") + "\n";
+    }
+
+    /**
+     * Hashes an auth token with SHA-256.
+     * 
+     * @returns A promise resolving to the hashed auth token.
+     */
+    private hashToken(token: string): Buffer {
+        return createHash("sha256").update(token).digest();
     }
 }

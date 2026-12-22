@@ -27,6 +27,7 @@
     "@types/archiver": "^8.0.0",
     "@types/node": "^26.2.0",
     "@types/pg": "^8.20.0",
+    "@types/pg-copy-streams": "^1.2.5",
     "tsdown": "^0.21.10",
     "typescript": "^6.0.3"
   },
@@ -42,6 +43,7 @@
     "fastify": "^5.11.3",
     "ioredis": "^6.2.0",
     "pg": "^8.20.0",
+    "pg-copy-streams": "^7.0.0",
     "pg-query-stream": "^4.17.0",
     "zod": "^4.6.7"
   }
