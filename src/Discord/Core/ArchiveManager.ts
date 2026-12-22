@@ -6,7 +6,7 @@ import {
 
 import { Config } from "../../Config.js";
 import { DBExportQueue, DBExportQueueEvents } from "../../Exports/ExportQueue.js";
-import type { DBAuthToken } from "../../Database/DatabaseSchema.js";
+import type { DBAuthToken } from "../../Database/DatabaseTypes.js";
 import type { ArchiveManClient } from "../ArchiveManClient.js";
 
 export const ARCHIVE_FORMATS = ["html", "json"] as const;

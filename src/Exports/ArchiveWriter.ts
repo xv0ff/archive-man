@@ -12,7 +12,7 @@ import type {
     DBMessage,
     DBMetadata,
     DBThread
-} from "../Database/DatabaseSchema.js";
+} from "../Database/DatabaseTypes.js";
 
 const PAGE_SIZE = 1000;
 

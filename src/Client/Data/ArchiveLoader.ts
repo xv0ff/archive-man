@@ -6,7 +6,7 @@ import type {
     DBThread,
     DBMessage,
     DBRole
-} from "../../Database/DatabaseSchema.js";
+} from "../../Database/DatabaseTypes.js";
 
 import type { ArchiveAPI } from "./ArchiveAPI.js";
 import { ArchiveCache, PaginatedMap, DEFAULT_PAGE_SIZE, type PageAnchor } from "./ArchiveCache.js";

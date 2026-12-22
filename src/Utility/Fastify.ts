@@ -1,4 +1,4 @@
-import type { DBAuthToken } from "../Database/DatabaseSchema.js";
+import type { DBAuthToken } from "../Database/DatabaseTypes.js";
 
 declare module "fastify" {
     interface FastifyRequest {

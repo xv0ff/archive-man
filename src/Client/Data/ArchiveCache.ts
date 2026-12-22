@@ -8,7 +8,7 @@ import type {
     DBThread,
     DBMessage,
     DBRole
-} from "../../Database/DatabaseSchema.js";
+} from "../../Database/DatabaseTypes.js";
 
 import type { PaginationOptions } from "../../Server/Generics.js";
 

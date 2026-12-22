@@ -7,6 +7,7 @@ import { randomBytes, createHash } from "node:crypto";
 import type { Pool } from "pg";
 import QueryStream from "pg-query-stream";
 import { from } from "pg-copy-streams";
+import { Serializer } from "./Serializer.js";
 import { Config } from "../Config.js";
 
 import type {
@@ -20,6 +21,10 @@ import type {
 } from "discord.js";
 
 import type {
+    AnyIterable,
+    DBPaginationOptions,
+    DBWriteOptions,
+    DBExportOptions,
     DBAuthToken,
     DBMetadata,
     DBMember,
@@ -29,29 +34,7 @@ import type {
     DBMessage,
     DBRole,
     DBExport
-} from "./DatabaseSchema.js";
-
-type AnyIterable<T> = Iterable<T> | AsyncIterable<T>;
-
-interface DBPaginationOptions {
-    limit: number;
-    before?: string;
-    after?: string;
-}
-
-interface DBWriteOptions<T> {
-    table: string;
-    items: AnyIterable<T>;
-    columns: string[];
-    conflictColumns: string[];
-    getValues: (item: T) => Promise<unknown[]> | unknown[];
-}
-
-interface DBExportOptions extends DBPaginationOptions {
-    table: string;
-    filters: { column: string; value: string }[];
-    order: { column: string; direction: "ASC" | "DESC" }[];
-}
+} from "./DatabaseTypes.js";
 
 /**
  * Provides database access and persistence for archived guild data.
@@ -64,7 +47,7 @@ export class Database {
     private interval: NodeJS.Timeout | null = null;
 
     /** Maximum lifetime of an auth token in milliseconds */
-    private static readonly TOKEN_LIFETIME = Config.ARCHIVE_LIFETIME * 1_000;
+    private static readonly TOKEN_LIFETIME = Config.DB_ARCHIVE_LIFETIME * 1_000;
 
     /** Interval to delete invalid tokens */
     private static readonly TOKEN_DELETION_INTERVAL = 15 * 60 * 1_000;
@@ -234,19 +217,12 @@ export class Database {
      * @returns A promise that resolves when all channel records have been written.
      */
     public async writeChannels(channels: NonThreadGuildBasedChannel[]): Promise<void> {
-        await this.upsert({
+        await this.write({
             table: "channels",
             items: channels,
             columns: ["guild_id", "id", "name", "type", "parent_id", "position"],
             conflictColumns: ["id"],
-            getValues: (channel) => [
-                channel.guild.id,
-                channel.id,
-                channel.name,
-                channel.type,
-                channel.parent?.id ?? null,
-                channel.position
-            ]
+            serialize: Serializer.serializeChannel
         });
     }
 
@@ -262,13 +238,7 @@ export class Database {
             items: threads,
             columns: ["guild_id", "id", "name", "type", "parent_id"],
             conflictColumns: ["id"],
-            getValues: (thread) => [
-                thread.guild.id,
-                thread.id,
-                thread.name,
-                thread.type,
-                thread.parentId
-            ]
+            serialize: Serializer.serializeThread
         });
     }
 
@@ -279,18 +249,12 @@ export class Database {
      * @returns A promise that resolves when all role records have been written.
      */
     public async writeRoles(roles: Role[]): Promise<void> {
-        await this.upsert({
+        await this.write({
             table: "roles",
             items: roles,
             columns: ["guild_id", "id", "name", "color", "position"],
             conflictColumns: ["id"],
-            getValues: (role) => [
-                role.guild.id,
-                role.id,
-                role.name,
-                role.hexColor,
-                role.position
-            ]
+            serialize: Serializer.serializeRole
         });
     }
 
@@ -306,13 +270,7 @@ export class Database {
             items: members,
             columns: ["guild_id", "id", "username", "avatar", "roles"],
             conflictColumns: ["id"],
-            getValues: (member) => [
-                member.guild.id,
-                member.user.id,
-                member.user.username,
-                member.user.avatarURL(),
-                JSON.stringify(member.roles.cache.map(({ id, name }) => ({ id, name })))
-            ]
+            serialize: Serializer.serializeMember
         });
     }
 
@@ -323,18 +281,12 @@ export class Database {
      * @returns A promise that resolves when all emoji records have been written.
      */
     public async writeEmojis(emojis: GuildEmoji[]) {
-        await this.upsert({
+        await this.write({
             table: "emojis",
             items: emojis,
             columns: ["guild_id", "id", "name", "animated", "image_url"],
             conflictColumns: ["id"],
-            getValues: (emoji) => [
-                emoji.guild.id,
-                emoji.id,
-                emoji.name,
-                emoji.animated,
-                emoji.imageURL()
-            ]
+            serialize: Serializer.serializeEmoji
         });
     }
 
@@ -354,17 +306,7 @@ export class Database {
                 "attachments",
             ],
             conflictColumns: ["id"],
-            getValues: (message) => [
-                message.guildId,
-                message.channelId,
-                message.id,
-                message.author.id,
-                message.author.username,
-                message.author.avatarURL(),
-                message.content,
-                JSON.stringify(message.embeds.map(embed => embed.toJSON())),
-                JSON.stringify(message.attachments.map(attachment => attachment.toJSON()))
-            ]
+            serialize: Serializer.serializeMessage
         });
     }
 
@@ -565,77 +507,6 @@ export class Database {
     }
 
     /**
-     * Inserts a batch of records and updates existing records when
-     * a conflict occurs on the specified columns. Best for inserting a
-     * small number of items.
-     * 
-     * @param options - Configuration specifying the target table, columns, conflict keys, records, and value transformation.
-     * @returns A promise that resolves when the records have been written.
-     */
-    private async upsert<T>(options: DBWriteOptions<T>): Promise<void> {
-        const { table, items, columns, conflictColumns, getValues } = options;
-
-        const client = await this.pool.connect();
-        const batchSize = Math.floor(65_535 / columns.length);
-
-        const updateColumns = columns
-            .filter(col => !conflictColumns.includes(col))
-            .map(col => `${col} = EXCLUDED.${col}`);
-
-        const conflictAction = updateColumns.length > 0
-            ? `DO UPDATE SET ${updateColumns.join(", ")}`
-            : "DO NOTHING";
-
-        try {
-            await client.query("BEGIN");
-
-            let paramIndex = 1;
-            let batchCount = 0;
-
-            let values: string[] = [];
-            let params: unknown[] = [];
-
-            const flush = async () => {
-                if (batchCount === 0) return;
-
-                await client.query(
-                    `
-                    INSERT INTO ${table} (${columns.join(", ")})
-                    VALUES ${values.join(", ")}
-                    ON CONFLICT (${conflictColumns.join(", ")}) ${conflictAction}
-                    `,
-                    params
-                );
-
-                values = [];
-                params = [];
-                paramIndex = 1;
-                batchCount = 0;
-            };
-
-            for await (const item of items) {
-                const row = await getValues(item);
-
-                values.push(`(${columns.map(() => `$${paramIndex++}`).join(", ")})`);
-                params.push(...row);
-                batchCount++;
-
-                if (batchCount >= batchSize)
-                    await flush();
-            }
-
-            await flush();
-
-            await client.query("COMMIT");
-        } catch (error) {
-            await client.query("ROLLBACK");
-            throw error;
-        } finally {
-            client.release();
-        }
-    }
-
-    /**
      * Efficiently writes records to the database using PostgreSQL COPY and a
      * temporary staging table, then upserts them into the target table.
      * 
@@ -644,30 +515,41 @@ export class Database {
      */
     private async write<T>(options: DBWriteOptions<T>): Promise<void> {
         const client = await this.pool.connect();
-        const { table, items, columns, conflictColumns, getValues } = options;
+        const { table, items, columns, conflictColumns, serialize } = options;
+
+        let hasItems = false;
+
+        /** Serializes items and batches them into chunks for PostgreSQL COPY. */
+        async function* serializeChunks() {
+            let chunk = "";
+
+            for await (const item of items) {
+                const row = serialize(item);
+
+                chunk += row instanceof Promise ? await row : row;
+                hasItems = true;
+
+                if (chunk.length >= Config.DB_WRITE_CHUNK_SIZE) {
+                    yield chunk;
+                    chunk = "";
+                }
+            }
+
+            if (chunk.length > 0)
+                yield chunk;
+        }
 
         try {
             await client.query("BEGIN");
 
-            /** Create a temporary staging table. */
             await client.query(`
                 CREATE TEMP TABLE ${table}_stage
                 (LIKE ${table} INCLUDING DEFAULTS)
                 ON COMMIT DROP
             `);
 
-            let hasItems = false;
-            async function* generateRows() {
-                for await (const item of items) {
-                    const values = getValues(item);
-                    hasItems = true;
-                    yield Database.toCSVRow(values instanceof Promise ? await values : values);
-                }
-            }
-
-            /** Stream records into PostgreSQL. */
             await pipeline(
-                Readable.from(generateRows()),
+                Readable.from(serializeChunks()),
                 client.query(from(`
                     COPY ${table}_stage (${columns.join(", ")})
                     FROM STDIN
@@ -675,7 +557,7 @@ export class Database {
                 `))
             );
 
-            /** Check if anything was consumed */
+            /** Check if anything was consumed. If not, quit. */
             if (!hasItems) {
                 await client.query("COMMIT");
                 return;
@@ -685,17 +567,17 @@ export class Database {
                 .filter((column) => !conflictColumns.includes(column))
                 .map((column) => `${column} = EXCLUDED.${column}`);
 
-            const updateAction = updateColumns.length > 0
-                ? `DO UPDATE SET ${updateColumns.join(", ")}`
-                : "DO NOTHING";
+            const changedColumns = columns
+                .filter((column) => !conflictColumns.includes(column))
+                .map((column) => `${table}.${column} IS DISTINCT FROM EXCLUDED.${column}`);
 
-            /** Merge staged records into the actual table */
             await client.query(`
                 INSERT INTO ${table} (${columns.join(", ")})
                 SELECT ${columns.join(", ")}
                 FROM ${table}_stage
                 ON CONFLICT (${conflictColumns.join(", ")})
-                ${updateAction}
+                DO UPDATE SET ${updateColumns.join(", ")}
+                WHERE ${changedColumns.join(" OR ")}
             `);
 
             await client.query("COMMIT");

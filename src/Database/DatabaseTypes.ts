@@ -1,5 +1,36 @@
 import type { Attachment, APIEmbed } from "discord.js";
 
+/** Represents an iterable collection that can be consumed synchronously or asynchronously. */
+export type AnyIterable<T> = Iterable<T> | AsyncIterable<T>;
+
+/** Represents the sort direction used when paginating database records. */
+export type PaginationDirection = "ASC" | "DESC";
+
+// DB OPTIONS
+/** Specifies pagination parameters for database queries. */
+export interface DBPaginationOptions {
+    limit: number;
+    before?: string;
+    after?: string;
+}
+
+/** Specifies the configuration for writing records to a database table. */
+export interface DBWriteOptions<T> {
+    table: string;
+    items: AnyIterable<T>;
+    columns: string[];
+    conflictColumns: string[];
+    serialize: (item: T) => Promise<string> | string;
+}
+
+/** Specifies the configuration for retrieving and paginating database export data. */
+export interface DBExportOptions extends DBPaginationOptions {
+    table: string;
+    filters: { column: string; value: string }[];
+    order: { column: string; direction: PaginationDirection }[];
+}
+
+// DB SCHEMA
 /** Represents an authentication token used to access a guild's archived data. */
 export interface DBAuthToken {
     token: string,

@@ -4,7 +4,7 @@ import type {
     DBChannel,
     DBMember,
     DBThread
-} from "../../Database/DatabaseSchema.js";
+} from "../../Database/DatabaseTypes.js";
 
 import { IndexedMap } from "../Data/IndexedMap.js";
 

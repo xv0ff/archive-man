@@ -3,7 +3,7 @@ import type { ChannelType } from "discord.js";
 import type { MainElements } from "./Renderer.js";
 import { type ArchiveCache, DEFAULT_PAGE_SIZE } from "../Data/ArchiveCache.js";
 import type { ArchiveLoader } from "../Data/ArchiveLoader.js";
-import type { DBChannel, DBMessage, DBThread } from "../../Database/DatabaseSchema.js";
+import type { DBChannel, DBMessage, DBThread } from "../../Database/DatabaseTypes.js";
 
 import { MessageRenderer } from "./MessageRenderer.js";
 

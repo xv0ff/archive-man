@@ -24,7 +24,8 @@ const ConfigSchema = z.object({
     SERVER_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     SERVER_PUBLIC_URL: z.url().default("http://localhost:3000"),
 
-    ARCHIVE_LIFETIME: z.coerce.number().int().min(1).default(86_400)
+    DB_ARCHIVE_LIFETIME: z.coerce.number().int().min(1).default(86_400),
+    DB_WRITE_CHUNK_SIZE: z.coerce.number().int().min(1).default(65_536)
 });
 
 const result = ConfigSchema.safeParse(process.env);

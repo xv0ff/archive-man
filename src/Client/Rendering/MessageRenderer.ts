@@ -1,5 +1,5 @@
 import type { APIEmbed, Attachment } from "discord.js";
-import type { DBMessage } from "../../Database/DatabaseSchema.js";
+import type { DBMessage } from "../../Database/DatabaseTypes.js";
 import type { Formatter } from "../Formatting/Formatter.js";
 
 import { MediaViewer } from "./MediaViewer.js";

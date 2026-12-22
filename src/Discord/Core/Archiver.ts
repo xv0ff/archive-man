@@ -105,17 +105,21 @@ export class Archiver {
         const interval = setInterval(updateMessage, 10_000);
 
         try {
-            for (const channelId of this.channelIds) {
-                const channel = await this.guild.channels.fetch(channelId);
+            const messages = (async function* (archiver: Archiver) {
+                for (const channelId of archiver.channelIds) {
+                    const channel = await archiver.guild.channels.fetch(channelId);
 
-                if (!channel?.isTextBased()) continue;
+                    if (!channel?.isTextBased()) continue;
 
-                await this.iclient.database.writeMessages(this.fetcher.fetchMessages({
-                    channel,
-                    maxMessages,
-                    callback: (messageCount) => totalMessageCount += messageCount
-                }));
-            }
+                    yield* archiver.fetcher.fetchMessages({
+                        channel,
+                        maxMessages,
+                        callback: (messageCount) => totalMessageCount += messageCount
+                    });
+                }
+            })(this);
+
+            await this.iclient.database.writeMessages(messages);
         } finally {
             clearInterval(interval);
             await updateMessage();
