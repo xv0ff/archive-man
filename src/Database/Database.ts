@@ -624,6 +624,8 @@ export class Database {
                     await flush();
             }
 
+            await flush();
+
             await client.query("COMMIT");
         } catch (error) {
             await client.query("ROLLBACK");
