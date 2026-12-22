@@ -568,56 +568,62 @@ export class Database {
     /**
      * Inserts a batch of records and updates existing records when
      * a conflict occurs on the specified columns. Best for inserting a
-     * small number of items (<500).
+     * small number of items.
      * 
      * @param options - Configuration specifying the target table, columns, conflict keys, records, and value transformation.
      * @returns A promise that resolves when the records have been written.
      */
     private async upsert<T>(options: DBWriteOptions<T>): Promise<void> {
-        const client = await this.pool.connect();
         const { table, items, columns, conflictColumns, getValues } = options;
+
+        const client = await this.pool.connect();
+        const batchSize = Math.floor(65_535 / columns.length);
+
+        const updateColumns = columns
+            .filter(col => !conflictColumns.includes(col))
+            .map(col => `${col} = EXCLUDED.${col}`);
+
+        const conflictAction = updateColumns.length > 0
+            ? `DO UPDATE SET ${updateColumns.join(", ")}`
+            : "DO NOTHING";
 
         try {
             await client.query("BEGIN");
 
-            const values: string[] = [];
-            const params: unknown[] = [];
-
             let paramIndex = 1;
-            let hasItems = false;
+            let batchCount = 0;
+
+            let values: string[] = [];
+            let params: unknown[] = [];
+
+            const flush = async () => {
+                if (batchCount === 0) return;
+
+                await client.query(
+                    `
+                    INSERT INTO ${table} (${columns.join(", ")})
+                    VALUES ${values.join(", ")}
+                    ON CONFLICT (${conflictColumns.join(", ")}) ${conflictAction}
+                    `,
+                    params
+                );
+
+                values = [];
+                params = [];
+                paramIndex = 1;
+                batchCount = 0;
+            };
 
             for await (const item of items) {
-                const result = getValues(item);
-                const row = result instanceof Promise ? await result : result;
+                const row = await getValues(item);
 
                 values.push(`(${columns.map(() => `$${paramIndex++}`).join(", ")})`);
                 params.push(...row);
+                batchCount++;
 
-                hasItems = true;
+                if (batchCount >= batchSize)
+                    await flush();
             }
-
-            /** Check if anything was consumed */
-            if (!hasItems) {
-                await client.query("COMMIT");
-                return;
-            }
-
-            const updateColumns = columns
-                .filter(column => !conflictColumns.includes(column))
-                .map(column => `${column} = EXCLUDED.${column}`);
-
-            const conflictAction = updateColumns.length > 0
-                ? `DO UPDATE SET ${updateColumns.join(", ")}`
-                : "DO NOTHING";
-
-            await client.query(
-                `
-                INSERT INTO ${table} (${columns.join(', ')})
-                VALUES ${values.join(', ')}
-                ON CONFLICT (${conflictColumns.join(', ')}) ${conflictAction}
-                `,
-                params
-            );
 
             await client.query("COMMIT");
         } catch (error) {
@@ -630,8 +636,7 @@ export class Database {
 
     /**
      * Efficiently writes records to the database using PostgreSQL COPY and a
-     * temporary staging table, then upserts them into the target table. Best
-     * for inserting a large number of items (>500).
+     * temporary staging table, then upserts them into the target table.
      * 
      * @param options - Configuration specifying the target table, columns, conflict keys, records, and value transformation.
      * @returns A promise that resolves when the records have been written.
