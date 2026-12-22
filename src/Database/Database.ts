@@ -30,7 +30,6 @@ import type {
     DBRole,
     DBExport
 } from "./DatabaseSchema.js";
-import { Logger } from "../Utility/Util.js";
 
 type AnyIterable<T> = Iterable<T> | AsyncIterable<T>;
 
