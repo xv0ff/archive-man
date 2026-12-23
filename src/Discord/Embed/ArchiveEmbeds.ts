@@ -11,6 +11,7 @@ import {
     createBaseEmbed,
     rolesToFields,
     channelsToFields,
+    threadsToFields,
     membersToFields,
     emojisToFields,
     guildToFields
@@ -47,7 +48,7 @@ export const makeArchiveEmbeds = () => ({
     makeArchiveWriteThreads: (threads: AnyThreadChannel[]) =>
         createBaseEmbed()
             .setTitle("Threads")
-            .setFields(channelsToFields(threads)),
+            .setFields(threadsToFields(threads)),
 
     makeArchiveWriteMembers: (members: GuildMember[]) =>
         createBaseEmbed()

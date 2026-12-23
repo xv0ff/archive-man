@@ -3,6 +3,7 @@ import {
     type ApplicationCommandOptionData,
     type ApplicationCommandSubCommandData,
     type ChatInputApplicationCommandData,
+    type AnyThreadChannel,
     type GuildBasedChannel,
     type GuildMember,
     type GuildEmoji,
@@ -102,6 +103,10 @@ export const rolesToFields = (roles: readonly Role[]): APIEmbedField[] => [
 
 export const channelsToFields = (channels: readonly GuildBasedChannel[]): APIEmbedField[] => [
     collectionToField(channels, "channels", (channel) => `<#${channel.id}>`)
+];
+
+export const threadsToFields = (threads: readonly AnyThreadChannel[]): APIEmbedField[] => [
+    collectionToField(threads, "threads", (thread) => `<#${thread.id}>`)
 ];
 
 export const membersToFields = (members: readonly GuildMember[]): APIEmbedField[] => [
