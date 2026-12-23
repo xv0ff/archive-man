@@ -171,10 +171,35 @@ export class Database {
      * @returns A promise that resolves when the guild data has been deleted.
      */
     public async dropGuild(guildId: string): Promise<void> {
-        await this.pool.query(
-            `DELETE FROM metadata where id = $1`,
-            [guildId]
-        );
+        const client = await this.pool.connect();
+
+        try {
+            await client.query("BEGIN");
+
+            const tables = [
+                "messages", "threads", "channels", "members",
+                "roles", "emojis", "auth_tokens", "exports"
+            ];
+
+            for (const table of tables) {
+                await client.query(
+                    `DELETE FROM ${table} WHERE guild_id = $1`,
+                    [guildId]
+                );
+            }
+
+            await client.query(
+                "DELETE FROM metadata WHERE id = $1",
+                [guildId]
+            );
+
+            await client.query("COMMIT");
+        } catch (error) {
+            await client.query("ROLLBACK");
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     /**
@@ -524,9 +549,10 @@ export class Database {
             let chunk = "";
 
             for await (const item of items) {
-                const row = serialize(item);
+                const raw = serialize(item);
+                const serialized = raw instanceof Promise ? await raw : raw;
 
-                chunk += row instanceof Promise ? await row : row;
+                chunk += serialized;
                 hasItems = true;
 
                 if (chunk.length >= Config.DB_WRITE_CHUNK_SIZE) {
@@ -563,21 +589,37 @@ export class Database {
                 return;
             }
 
+            const kColumns = columns.join(", ");
+            const kConflictColumns = conflictColumns.join(", ");
+
+            const conflictMatch = conflictColumns
+                .map((column) => `dst.${column} = src.${column}`)
+                .join(" AND ");
+
+            const insertValues = columns
+                .map((column) => `src.${column}`)
+                .join(", ");
+
             const updateColumns = columns
                 .filter((column) => !conflictColumns.includes(column))
-                .map((column) => `${column} = EXCLUDED.${column}`);
+                .map((column) => `${column} = src.${column}`)
+                .join(", ");
 
             const changedColumns = columns
                 .filter((column) => !conflictColumns.includes(column))
-                .map((column) => `${table}.${column} IS DISTINCT FROM EXCLUDED.${column}`);
-
+                .map((column) => `dst.${column} IS DISTINCT FROM src.${column}`)
+                .join(" OR ");
+            
             await client.query(`
-                INSERT INTO ${table} (${columns.join(", ")})
-                SELECT ${columns.join(", ")}
-                FROM ${table}_stage
-                ON CONFLICT (${conflictColumns.join(", ")})
-                DO UPDATE SET ${updateColumns.join(", ")}
-                WHERE ${changedColumns.join(" OR ")}
+                MERGE INTO ${table} AS dst
+                USING (
+                    SELECT DISTINCT ON (${kConflictColumns}) ${kColumns}
+                    FROM ${table}_stage
+                    ORDER BY ${kConflictColumns}
+                ) AS src
+                ON (${conflictMatch})
+                WHEN MATCHED AND (${changedColumns}) THEN UPDATE SET ${updateColumns}
+                WHEN NOT MATCHED THEN INSERT (${kColumns}) VALUES (${insertValues})
             `);
 
             await client.query("COMMIT");
@@ -677,27 +719,6 @@ export class Database {
         );
 
         await this.pool.query(schema);
-    }
-
-    /**
-     * Encodes a value as a PostgreSQL CSV field.
-     * 
-     * @param value - The value to be encoded.
-     * @returns A CSV-encoded field.
-     */
-    private static toCSVField(value: unknown): string {
-        if (value === null || value === undefined) return "";
-        return `"${String(value).replaceAll('"', '""')}"`;
-    }
-
-    /**
-     * Encodes an array of values as a PostgreSQL CSV row.
-     * 
-     * @param value - The array of values to be encoded.
-     * @returns A CSV-encoded row.
-     */
-    private static toCSVRow(values: unknown[]): string {
-        return values.map(Database.toCSVField).join(",") + "\n";
     }
 
     /**

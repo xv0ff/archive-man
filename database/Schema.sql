@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS metadata (
 );
 
 CREATE TABLE IF NOT EXISTS roles (
-    guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL,
     id BIGINT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     color TEXT NOT NULL,
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS roles (
 );
 
 CREATE TABLE IF NOT EXISTS members (
-    guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL,
     id BIGINT NOT NULL PRIMARY KEY,
     username TEXT NOT NULL,
     avatar TEXT,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS members (
 );
 
 CREATE TABLE IF NOT EXISTS emojis (
-    guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL,
     id BIGINT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     animated BOOLEAN NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS emojis (
 );
 
 CREATE TABLE IF NOT EXISTS channels (
-    guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL,
     id BIGINT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     type INTEGER NOT NULL,
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS channels (
 );
 
 CREATE TABLE IF NOT EXISTS threads (
-    guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL,
     id BIGINT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
     type INTEGER NOT NULL,
@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS threads (
 );
 
 CREATE TABLE IF NOT EXISTS messages (
-    guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL,
     channel_id BIGINT NOT NULL,
     id BIGINT NOT NULL PRIMARY KEY,
     author_id BIGINT NOT NULL,
@@ -63,13 +63,13 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE TABLE IF NOT EXISTS auth_tokens (
-    guild_id BIGINT NOT NULL REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL,
     token_hash BYTEA NOT NULL PRIMARY KEY,
     expires_at BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS exports (
-    guild_id BIGINT NOT NULL PRIMARY KEY REFERENCES metadata(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL PRIMARY KEY,
     status INTEGER NOT NULL DEFAULT 0,
     object_key TEXT
 );
