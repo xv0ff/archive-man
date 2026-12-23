@@ -15,6 +15,7 @@
 .member {
     width: 232px;
     height: 40px;
+    flex-shrink: 0;
 
     padding-left: 8px;
 
@@ -45,6 +46,11 @@
 
 .member-name {
     flex: 1;
+    min-width: 0;
+
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 
     font-size: 16px;
     font-weight: 500;
